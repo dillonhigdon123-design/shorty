@@ -34,6 +34,13 @@ button:disabled{opacity:.4;cursor:not-allowed}.secondary{background:#293651}
 .track{height:12px;border-radius:20px;background:#080e1b;overflow:hidden;margin:9px 0 12px}
 #bar{height:100%;width:0;background:linear-gradient(90deg,#8b5cf6,#22d3ee);transition:width .18s}
 #status{font-size:13px;color:#cbd5e1;white-space:pre-wrap}
+
+.auth-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.auth-fields input{width:100%;min-width:0;background:#0f172a;border:1px solid var(--line);border-radius:10px;padding:12px;color:#fff;font:inherit}
+.auth-fields input:focus{outline:2px solid #a78bfa;border-color:#a78bfa}
+#authStatus{min-height:20px;margin:10px 0 0}
+.account-email{overflow-wrap:anywhere;color:#cbd5e1}
+@media(max-width:600px){.auth-fields{grid-template-columns:1fr}}
 .note{background:#211d16;border-left:3px solid #e9a23b;padding:10px 12px;border-radius:8px;color:#f1d8a9;font-size:13px}
 footer{text-align:center;color:var(--muted);font-size:12px;margin-top:25px}
 @media(max-width:600px){h1{font-size:34px}.options{grid-template-columns:1fr}.card{padding:16px}}
@@ -46,6 +53,28 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:25px}
 <p>LANDSCAPE IN. VERTICAL OUT.</p>
 <p>FREE VIDEO CONVERTER · THE ROAD AHEAD</p>
 </header>
+
+<section class="card" id="accountCard">
+  <div id="authPanel">
+    <h2>Shorty account</h2>
+    <p class="muted">Create an account or log in. The video converter remains available to guests.</p>
+    <div class="auth-fields">
+      <input id="authEmail" type="email" placeholder="Email address" autocomplete="email" aria-label="Email address">
+      <input id="authPassword" type="password" placeholder="Password (at least 6 characters)" minlength="6" autocomplete="current-password" aria-label="Password">
+    </div>
+    <div class="actions">
+      <button id="signUp" type="button">Sign Up</button>
+      <button id="logIn" class="secondary" type="button">Log In</button>
+    </div>
+    <p id="authStatus" class="hint" role="status" aria-live="polite">Sign in to your Shorty account.</p>
+  </div>
+  <div id="signedInPanel" hidden>
+    <h2>You're signed in</h2>
+    <p class="account-email" id="accountEmail"></p>
+    <div class="actions"><button id="signOut" class="secondary" type="button">Sign Out</button></div>
+    <p id="signedInStatus" class="hint" role="status">Your Shorty account is connected.</p>
+  </div>
+</section>
 
 <section class="card">
 <h2>1. Choose your video</h2>
@@ -87,6 +116,95 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin-top:25px}
 
 <script type="module">
 const $=id=>document.getElementById(id);
+
+// Shorty account connection. This is the public publishable key, never a service-role key.
+let supabaseClient=null;
+const authStatus=$('authStatus');
+function setAuthStatus(message,isError=false){
+  if(!authStatus)return;
+  authStatus.textContent=message;
+  authStatus.style.color=isError?'#fca5a5':'';
+}
+function showSignedInUser(user){
+  const authPanel=$('authPanel');
+  const signedInPanel=$('signedInPanel');
+  if(user){
+    authPanel.hidden=true;
+    signedInPanel.hidden=false;
+    $('accountEmail').textContent=user.email||'Signed-in account';
+  }else{
+    authPanel.hidden=false;
+    signedInPanel.hidden=true;
+  }
+}
+async function handleAuth(mode){
+  if(!supabaseClient){
+    setAuthStatus('Account service is unavailable right now. The video converter can still be used as a guest.',true);
+    return;
+  }
+  const email=$('authEmail').value.trim();
+  const password=$('authPassword').value;
+  if(!email||!password){
+    setAuthStatus('Enter your email address and password.',true);
+    return;
+  }
+  if(password.length<6){
+    setAuthStatus('Your password must be at least 6 characters.',true);
+    return;
+  }
+  $('signUp').disabled=true;
+  $('logIn').disabled=true;
+  setAuthStatus(mode==='signup'?'Creating your account…':'Logging in…');
+  try{
+    let result;
+    if(mode==='signup'){
+      result=await supabaseClient.auth.signUp({
+        email,password,
+        options:{emailRedirectTo:window.location.origin}
+      });
+    }else{
+      result=await supabaseClient.auth.signInWithPassword({email,password});
+    }
+    if(result.error)throw result.error;
+    if(mode==='signup'&&!result.data.session){
+      setAuthStatus('Account created! Check your email for a confirmation link, then come back and log in.');
+    }else{
+      setAuthStatus('Signed in successfully.');
+      showSignedInUser(result.data.user||result.data.session?.user);
+    }
+  }catch(error){
+    setAuthStatus(error.message||'Could not complete account request.',true);
+  }finally{
+    $('signUp').disabled=false;
+    $('logIn').disabled=false;
+  }
+}
+try{
+  const {createClient}=await import('https://esm.sh/@supabase/supabase-js@2.121.0');
+  supabaseClient=createClient(
+    'https://mdfnfqfpgljwlufmdycm.supabase.co',
+    'sb_publishable_eqJYozHfwMRkFp0QhnXlVg_uUpYSGag'
+  );
+  $('signUp').addEventListener('click',()=>handleAuth('signup'));
+  $('logIn').addEventListener('click',()=>handleAuth('login'));
+  $('signOut').addEventListener('click',async()=>{
+    const {error}=await supabaseClient.auth.signOut();
+    if(error){$('signedInStatus').textContent=error.message;return;}
+    $('authPassword').value='';
+    setAuthStatus('You are signed out.');
+    showSignedInUser(null);
+  });
+  const {data,error}=await supabaseClient.auth.getSession();
+  if(error)throw error;
+  showSignedInUser(data.session?.user||null);
+  supabaseClient.auth.onAuthStateChange((_event,session)=>{
+    showSignedInUser(session?.user||null);
+  });
+}catch(error){
+  setAuthStatus('Could not load the account service. You can still use Shorty as a guest.',true);
+  console.error('Shorty account setup:',error);
+}
+
 const fileInput=$('videoFile'),fileInfo=$('fileInfo'),convertBtn=$('convert'),downloadBtn=$('download');
 let selectedFile=null,outputUrl=null,busy=false;
 
