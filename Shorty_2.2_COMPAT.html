@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shorty 2.2</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141c30;--muted:#9aa8c1;--accent:#8b5cf6;--line:#293550}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#202b4a 0,#0b1020 55%);color:#f5f7ff;font:15px/1.5 system-ui,Arial,sans-serif}
+main{max-width:820px;margin:0 auto;padding:28px 18px 54px}
+header{text-align:center;margin:8px 0 26px}
+h1{font-size:42px;letter-spacing:6px;margin:0}
+header p{margin:5px;color:var(--muted);font-size:13px;letter-spacing:1.5px}
+.card{background:#141c30;border:1px solid var(--line);border-radius:18px;padding:20px;margin:15px 0;box-shadow:0 12px 35px #0003}
+h2{font-size:17px;margin:0 0 14px}
+.muted,.hint{color:var(--muted);font-size:13px}
+.upload{display:block;border:2px dashed #596987;border-radius:14px;padding:28px 16px;text-align:center;background:#0f172a;cursor:pointer;transition:.15s}
+.upload:hover{border-color:#a78bfa;background:#151d35}
+.upload .symbol{font-size:32px}.upload strong{display:block;font-size:17px;margin:5px}
+#videoFile{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.file-info{margin-top:14px;padding:12px;background:#0a1223;border:1px solid var(--line);border-radius:10px;display:none;text-align:left}
+.file-info.show{display:block}.file-title{font-weight:700;overflow-wrap:anywhere}.file-meta{color:var(--muted);font-size:12px;margin-top:3px}
+.options{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.option{background:#10182b;border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer}
+.option:has(input:checked){border-color:#a78bfa;background:#211b3b}
+.option input{accent-color:var(--accent)}.option b{display:block;margin:3px 0}.option small{color:var(--muted)}
+button{border:0;border-radius:12px;padding:13px 18px;background:var(--accent);color:#fff;font-weight:750;font-size:15px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}.secondary{background:#293651}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.progress-head{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px}
+#percent{font-size:20px;color:#fff;font-weight:800;font-variant-numeric:tabular-nums}
+.track{height:12px;border-radius:20px;background:#080e1b;overflow:hidden;margin:9px 0 12px}
+#bar{height:100%;width:0;background:linear-gradient(90deg,#8b5cf6,#22d3ee);transition:width .18s}
+#status{font-size:13px;color:#cbd5e1;white-space:pre-wrap}
+.note{background:#211d16;border-left:3px solid #e9a23b;padding:10px 12px;border-radius:8px;color:#f1d8a9;font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:12px;margin-top:25px}
+@media(max-width:600px){h1{font-size:34px}.options{grid-template-columns:1fr}.card{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>SHORTY 2.2</h1>
+<p>LANDSCAPE IN. VERTICAL OUT.</p>
+<p>FREE VIDEO CONVERTER · THE ROAD AHEAD</p>
+</header>
+
+<section class="card">
+<h2>1. Choose your video</h2>
+<label class="upload" for="videoFile">
+<div class="symbol">⬆</div>
+<strong>Click here to select a video</strong>
+<span class="hint">GoPro MP4 / MOV and other common video files</span>
+<input id="videoFile" type="file" accept="video/*,.mp4,.mov,.m4v,.webm">
+<div id="fileInfo" class="file-info">
+<div id="fileTitle" class="file-title"></div>
+<div id="fileMeta" class="file-meta"></div>
+</div>
+</label>
+</section>
+
+<section class="card">
+<h2>2. Vertical layout</h2>
+<div class="options">
+<label class="option"><input type="radio" name="layout" value="crop" checked><b>Crop to fill</b><small>Fills 9:16; trims the sides.</small></label>
+<label class="option"><input type="radio" name="layout" value="fit"><b>Fit whole video</b><small>Keeps everything; adds black bars.</small></label>
+<label class="option"><input type="radio" name="layout" value="blur"><b>Blur background</b><small>Full video over a blurred fill.</small></label>
+</div>
+<p class="hint">Output: MP4 · 1080 × 1920 · original audio preserved when supported.</p>
+</section>
+
+<section class="card">
+<h2>3. Convert</h2>
+<div class="note">Shorty first tries Chrome's WebCodecs through Mediabunny. If your GoPro codec is unsupported, it falls back to a free single-threaded FFmpeg engine. The fallback is more compatible but may be slower. First use needs internet to load the engines.</div>
+<div class="actions">
+<button id="convert" disabled>Convert to 9:16 MP4</button>
+<button id="download" class="secondary" disabled>Download MP4</button>
+</div>
+<div style="margin-top:18px" class="progress-head"><span id="stage">Ready</span><strong id="percent">0%</strong></div>
+<div class="track"><div id="bar"></div></div>
+<div id="status">Choose a video to get started.</div>
+</section>
+<footer>SHORTY 2.2 · Free · No credits · No forced watermark</footer>
+</main>
+
+<script type="module">
+const $=id=>document.getElementById(id);
+const fileInput=$('videoFile'), fileInfo=$('fileInfo'), convertBtn=$('convert'), downloadBtn=$('download');
+let selectedFile=null, outputUrl=null, busy=false;
+
+function setProgress(n,label){
+  const value=Math.max(0,Math.min(100,Math.round(n)));
+  $('bar').style.width=value+'%'; $('percent').textContent=value+'%';
+  if(label) $('stage').textContent=label;
+}
+function setStatus(s){$('status').textContent=s}
+function resetOutput(){
+  if(outputUrl) URL.revokeObjectURL(outputUrl);
+  outputUrl=null; downloadBtn.disabled=true; setProgress(0,'Ready');
+}
+function prettyBytes(bytes){
+  if(bytes<1024*1024)return (bytes/1024).toFixed(0)+' KB';
+  return (bytes/1024/1024).toFixed(1)+' MB';
+}
+fileInput.addEventListener('change',()=>{
+  const file=fileInput.files && fileInput.files[0];
+  selectedFile=file||null; resetOutput();
+  // Clearing the input value after capturing the File lets the user re-select
+  // the exact same video after a failed attempt.
+  fileInput.value='';
+  if(!file){fileInfo.classList.remove('show');$('fileTitle').textContent='';$('fileMeta').textContent='';convertBtn.disabled=true;setStatus('No video selected.');return;}
+  $('fileTitle').textContent=file.name;
+  $('fileMeta').textContent=prettyBytes(file.size)+' · '+(file.type||'video file')+' · Selected successfully';
+  fileInfo.classList.add('show');
+  convertBtn.disabled=false;
+  setStatus('Video loaded and ready to convert.');
+});
+
+function getLayout(){return document.querySelector('input[name="layout"]:checked').value;}
+
+async function runFFmpegFallback(layout, file){
+  setProgress(2,'Loading compatibility engine');
+  setStatus('Chrome could not process this GoPro codec directly. Loading Shorty’s free compatibility engine. This route may take longer, but it can handle more formats.');
+  const {FFmpeg}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js');
+  const {toBlobURL}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/dist/esm/index.js');
+  const ffmpeg=new FFmpeg();
+  ffmpeg.on('progress',({progress})=>{
+    if(Number.isFinite(progress)) setProgress(8+progress*88,'Compatibility conversion');
+  });
+  ffmpeg.on('log',({message})=>{
+    if(message && /error/i.test(message)) setStatus('Compatibility conversion: '+message.slice(-220));
+  });
+  const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+  await ffmpeg.load({
+    coreURL:await toBlobURL(base+'/ffmpeg-core.js','text/javascript'),
+    wasmURL:await toBlobURL(base+'/ffmpeg-core.wasm','application/wasm')
+  });
+  await ffmpeg.writeFile('shorty-input.mp4',new Uint8Array(await file.arrayBuffer()));
+  let filter;
+  if(layout==='crop'){
+    filter='scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920';
+  }else if(layout==='fit'){
+    filter='scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black';
+  }else{
+    filter='split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[blurred];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[sharp];[blurred][sharp]overlay=(W-w)/2:(H-h)/2';
+  }
+  setProgress(8,'Converting with compatibility engine');
+  await ffmpeg.exec([
+    '-i','shorty-input.mp4',
+    '-map','0:v:0','-map','0:a?',
+    '-vf',filter,
+    '-c:v','libx264','-preset','ultrafast','-crf','26',
+    '-pix_fmt','yuv420p',
+    '-c:a','aac','-b:a','160k',
+    '-movflags','+faststart',
+    '-shortest','shorty-output.mp4'
+  ]);
+  const data=await ffmpeg.readFile('shorty-output.mp4');
+  if(!data || !data.length) throw new Error('The compatibility engine did not produce an MP4.');
+  const blob=new Blob([data],{type:'video/mp4'});
+  const checkUrl=URL.createObjectURL(blob);
+  try{
+    const probe=document.createElement('video');
+    probe.preload='metadata';probe.muted=true;probe.src=checkUrl;
+    await new Promise((resolve,reject)=>{
+      probe.onloadedmetadata=resolve;
+      probe.onerror=()=>reject(new Error('The compatibility engine created a file Chrome could not read.'));
+    });
+    if(!probe.videoWidth||!probe.videoHeight||!probe.duration) throw new Error('The compatibility export has invalid video metadata.');
+    probe.removeAttribute('src');probe.load();
+  }finally{URL.revokeObjectURL(checkUrl);}
+  if(outputUrl)URL.revokeObjectURL(outputUrl);
+  outputUrl=URL.createObjectURL(blob);
+  downloadBtn.disabled=false;
+  downloadBtn.onclick=()=>{
+    const a=document.createElement('a');a.href=outputUrl;a.download='shorty-vertical.mp4';document.body.appendChild(a);a.click();a.remove();
+  };
+  setProgress(100,'Complete');
+  setStatus('Finished with compatibility conversion! Your vertical MP4 is ready. Original audio was included when present.');
+}
+function makeBlurProcessor(){
+  let canvas=null,ctx=null;
+  return sample=>{
+    const sw=sample.displayWidth, sh=sample.displayHeight;
+    if(!canvas){canvas=new OffscreenCanvas(1080,1920);ctx=canvas.getContext('2d',{alpha:false});}
+    ctx.clearRect(0,0,1080,1920);
+    const scaleCover=Math.max(1080/sw,1920/sh);
+    const bw=sw*scaleCover,bh=sh*scaleCover;
+    ctx.save();ctx.filter='blur(28px)';
+    sample.draw(ctx,(1080-bw)/2,(1920-bh)/2,bw,bh);
+    ctx.restore();
+    const scaleFit=Math.min(1080/sw,1920/sh);
+    const fw=sw*scaleFit,fh=sh*scaleFit;
+    sample.draw(ctx,(1080-fw)/2,(1920-fh)/2,fw,fh);
+    return canvas;
+  };
+}
+
+convertBtn.addEventListener('click',async()=>{
+  if(!selectedFile||busy)return;
+  busy=true;convertBtn.disabled=true;downloadBtn.disabled=true;resetOutput();
+  try{
+    if(!('VideoDecoder' in window)||!('VideoEncoder' in window)){
+      throw new Error('This Chrome version does not expose WebCodecs. Update Chrome or try another supported browser.');
+    }
+    setProgress(1,'Loading engine');setStatus('Loading the free WebCodecs media engine…');
+    const mb=await import('https://cdn.jsdelivr.net/npm/mediabunny@latest/+esm');
+    setProgress(4,'Reading video');
+    const input=new mb.Input({source:new mb.BlobSource(selectedFile),formats:mb.ALL_FORMATS});
+    const duration=await input.computeDuration();
+    const videoTrack=await input.getPrimaryVideoTrack();
+    if(!videoTrack)throw new Error('No video track was found in this file.');
+    const width=await videoTrack.getDisplayWidth(),height=await videoTrack.getDisplayHeight();
+    const audioTrack=await input.getPrimaryAudioTrack();
+    $('fileMeta').textContent=prettyBytes(selectedFile.size)+' · '+width+' × '+height+' · '+(Number.isFinite(duration)?duration.toFixed(1)+' sec':'duration unknown')+(audioTrack?' · audio detected':' · no audio track');
+    const layout=getLayout();
+    const output=new mb.Output({format:new mb.Mp4OutputFormat(),target:new mb.BufferTarget()});
+    const videoOptions={
+      width:1080,height:1920,
+      // Let Chrome/Mediabunny select a compatible MP4 encoder.
+      // "prefer-hardware" can select a flaky hardware path on some Chromebooks.
+      hardwareAcceleration:'no-preference',
+      quality:new mb.Quality('medium'),
+      forceTranscode:true
+    };
+    if(layout==='crop')videoOptions.fit='cover';
+    else if(layout==='fit')videoOptions.fit='contain';
+    else {videoOptions.fit='contain';videoOptions.process=makeBlurProcessor();videoOptions.processedWidth=1080;videoOptions.processedHeight=1920;}
+    const conversion=await mb.Conversion.init({input,output,video:videoOptions,tracks:'primary'});
+    if(!conversion.isValid){
+      const videoWasDiscarded=conversion.discardedTracks.some(x=>x.track&&x.track.type==='video');
+      if(videoWasDiscarded){
+        await runFFmpegFallback(layout,selectedFile);
+        return;
+      }
+      const reasons=conversion.discardedTracks.map(x=>{
+        const kind=x.track?.type||'media';
+        return kind+': '+x.reason;
+      }).join('; ');
+      throw new Error('This video cannot be converted with the codecs available in Chrome. '+(reasons||'No compatible output track was found.'));
+    }
+    if(conversion.discardedTracks.some(x=>x.track&&x.track.type==='video')){
+      await runFFmpegFallback(layout,selectedFile);
+      return;
+    }
+    if(audioTrack && conversion.discardedTracks.some(x=>x.track&&x.track.type==='audio')){
+      throw new Error('Your browser could not preserve the audio track, so Shorty stopped rather than silently removing your sound.');
+    }
+    conversion.onProgress=progress=>setProgress(8+progress*90,'Converting video');
+    setProgress(8,'Starting conversion');setStatus('Converting to 1080 × 1920 MP4. Original audio is being retained when compatible. Keep this tab open.');
+    try{
+      await conversion.execute();
+    }catch(webCodecsError){
+      console.warn('WebCodecs conversion failed; trying compatibility engine.',webCodecsError);
+      await runFFmpegFallback(layout,selectedFile);
+      return;
+    }
+    setProgress(99,'Preparing download');
+    const buffer=output.target.buffer;
+    if(!buffer||!buffer.byteLength)throw new Error('The converter finished but did not produce a video file.');
+    const resultBlob=new Blob([buffer],{type:'video/mp4'});
+    const checkUrl=URL.createObjectURL(resultBlob);
+    try{
+      const probe=document.createElement('video');
+      probe.preload='metadata';
+      probe.muted=true;
+      probe.src=checkUrl;
+      await new Promise((resolve,reject)=>{
+        probe.onloadedmetadata=resolve;
+        probe.onerror=()=>reject(new Error('The exported MP4 could not be read by Chrome. No download was offered.'));
+      });
+      if(!probe.videoWidth || !probe.videoHeight || !Number.isFinite(probe.duration) || probe.duration<=0){
+        throw new Error('The exported MP4 is missing valid video metadata. No download was offered.');
+      }
+      probe.removeAttribute('src');
+      probe.load();
+    } finally {
+      URL.revokeObjectURL(checkUrl);
+    }
+    outputUrl=URL.createObjectURL(resultBlob);
+    downloadBtn.disabled=false;
+    downloadBtn.onclick=()=>{
+      const a=document.createElement('a');a.href=outputUrl;a.download='shorty-vertical.mp4';document.body.appendChild(a);a.click();a.remove();
+    };
+    setProgress(100,'Complete');setStatus('Finished! Your vertical MP4 is ready. Click Download MP4.');
+  }catch(error){
+    console.error(error);setProgress(0,'Error');
+    setStatus('Conversion failed: '+(error&&error.message?error.message:String(error))+'\\nYour original file has not been changed.');
+  }finally{
+    busy=false;convertBtn.disabled=!selectedFile;
+  }
+});
+</script>
+</body>
+</html>
